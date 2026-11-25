@@ -1,0 +1,51 @@
+# LOCAL DEVELOPMENT ONLY. Never put this Compose stack on a public campus server.
+# Database is private to the Docker network; web server only binds to your computer.
+services:
+  database:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: veltech_lostfound
+      MYSQL_USER: lostfound
+      MYSQL_PASSWORD: ${LOCAL_DEV_DB_PASSWORD:-local-only-change-me-db-password}
+      MYSQL_ROOT_PASSWORD: ${LOCAL_DEV_ROOT_PASSWORD:-local-only-change-me-root-password}
+    volumes:
+      - local_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  website:
+    build: .
+    depends_on:
+      database:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      APP_URL: http://localhost:3000
+      MYSQL_HOST: database
+      MYSQL_PORT: "3306"
+      MYSQL_DATABASE: veltech_lostfound
+      MYSQL_USER: lostfound
+      MYSQL_PASSWORD: ${LOCAL_DEV_DB_PASSWORD:-local-only-change-me-db-password}
+      SESSION_SECRET: ${LOCAL_DEV_SESSION_SECRET:-dev-only-please-change-before-any-real-deployment-123456789}
+      SEED_LOCAL_DEMO: "NO"
+      DEMO_SEED_CONFIRM: "NO"
+      TRUST_PROXY: "false"
+    volumes:
+      - local_uploads:/app/uploads
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/session').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+
+volumes:
+  local_mysql_data:
+  local_uploads:

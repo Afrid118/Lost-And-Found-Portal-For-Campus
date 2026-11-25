@@ -1,0 +1,23 @@
+# Move and edit to /etc/systemd/system/veltech-lostfound.service
+# Never run the app as root. Set paths and the dedicated service user.
+[Unit]
+Description=Vel Tech Campus Lost and Found
+After=network.target mysql.service
+
+[Service]
+Type=simple
+User=veltech-lostfound
+Group=veltech-lostfound
+WorkingDirectory=/srv/veltech-lost-found
+EnvironmentFile=/srv/veltech-lost-found/.env
+ExecStart=/usr/bin/node /srv/veltech-lost-found/server.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/srv/veltech-lost-found/uploads
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,52 @@
+
+services:
+  database:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: veltech_lostfound
+      MYSQL_USER: lostfound
+      MYSQL_PASSWORD: ${PROD_DB_PASSWORD:?Set PROD_DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${PROD_ROOT_PASSWORD:?Set PROD_ROOT_PASSWORD}
+    volumes:
+      - production_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  website:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      database:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3001:3000"
+    environment:
+      NODE_ENV: development
+      PORT: "3000"
+      APP_URL: http://localhost:3001
+      MYSQL_HOST: database
+      MYSQL_PORT: "3306"
+      MYSQL_DATABASE: veltech_lostfound
+      MYSQL_USER: lostfound
+      MYSQL_PASSWORD: ${PROD_DB_PASSWORD:?Set PROD_DB_PASSWORD}
+      SESSION_SECRET: ${PROD_SESSION_SECRET:?Set PROD_SESSION_SECRET}
+      SEED_LOCAL_DEMO: "NO"
+      DEMO_SEED_CONFIRM: "NO"
+      TRUST_PROXY: "false"
+    volumes:
+      - production_uploads:/app/uploads
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/session').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+
+volumes:
+  production_mysql_data:
+  production_uploads:

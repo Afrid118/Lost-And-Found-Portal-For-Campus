@@ -1,0 +1,12 @@
+node_modules
+.env
+.env.*
+!.env.example
+.git
+.vscode
+uploads/*
+!uploads/.gitkeep
+*.zip
+*.log
+__pycache__
+previews

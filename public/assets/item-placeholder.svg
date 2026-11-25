@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" role="img" aria-label="No item photo uploaded">
+<rect width="640" height="420" fill="#e7e8de"/>
+<g transform="translate(242 108)" fill="none" stroke="#6b8077" stroke-width="8" stroke-linejoin="round">
+<rect x="0" y="0" width="156" height="190" rx="4"/><rect x="25" y="22" width="106" height="43" rx="2"/>
+<path d="M25 94h17m24 0h17m24 0h17M25 127h17m24 0h17m24 0h17M25 160h17m24 0h17m24 0h17" stroke-linecap="round"/>
+</g>
+<text x="320" y="340" text-anchor="middle" fill="#5d7068" font-family="Arial,sans-serif" font-size="19">No photo available</text>
+</svg>

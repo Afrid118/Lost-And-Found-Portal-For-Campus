@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 650" role="img" aria-labelledby="t d">
+<title id="t">Development-only campus walkway illustration</title><desc id="d">Architectural line art used until a licensed campus photograph is provided.</desc>
+<rect width="1000" height="650" fill="#d7dfcf"/>
+<circle cx="780" cy="148" r="82" fill="#f5edd1"/>
+<path d="M0 372 160 288 160 170 492 170 492 336 740 225 1000 335V650H0Z" fill="#c0cebb"/>
+<path d="M0 428 345 286h290l365 148v216H0Z" fill="#a5b9a9"/>
+<path d="M0 480 402 362h192l406 118v170H0Z" fill="#eef0dc"/>
+<path d="M400 365 222 650H0l346-240m252-45 180 285h222L647 404" fill="#dee5d6"/>
+<path d="M110 405V246h267v159m242-5V218h262v182" fill="none" stroke="#52786c" stroke-width="10"/>
+<path d="M152 278h60v65h-60zm103 0h60v65h-60zm405-24h57v65h-57zm91 0h57v65h-57z" fill="#73968a"/>
+<path d="M130 400v-55m152 55v-55m397 48v-60m128 60v-60" stroke="#52786c" stroke-width="8"/>
+<path d="M0 494q60-89 122-14t139 15m513-5q64-80 112-11t114 26" stroke="#3f7566" stroke-width="28" fill="none"/>
+<rect x="22" y="574" width="516" height="51" fill="#092f2b" opacity=".93"/>
+<text x="43" y="605" fill="#fff" font-family="Arial,sans-serif" font-size="22" font-weight="bold">DEVELOPMENT PLACEHOLDER</text>
+</svg>

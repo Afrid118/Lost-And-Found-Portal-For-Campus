@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" role="img" aria-label="ID Cards illustration">
+<rect width="640" height="420" fill="#e7e8de"/>
+<g stroke="#6b8077" stroke-width="8" fill="none" stroke-linejoin="round" stroke-linecap="round"><rect x="219" y="111" width="202" height="140" rx="7"/><circle cx="277" cy="168" r="21"/><path d="M241 222q35-44 72 0m20-66h58m-58 23h58m-58 23h42"/></g>
+<text x="320" y="342" text-anchor="middle" fill="#5d7068" font-family="Arial,sans-serif" font-size="20">ID Cards</text>
+</svg>
