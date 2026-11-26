@@ -1,0 +1,7 @@
+CREATE TABLE IF NOT EXISTS report_photo_chunks (
+ report_id BIGINT UNSIGNED NOT NULL,
+ part_no SMALLINT UNSIGNED NOT NULL,
+ data MEDIUMBLOB NOT NULL,
+ PRIMARY KEY (report_id, part_no),
+ FOREIGN KEY (report_id) REFERENCES reports(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
