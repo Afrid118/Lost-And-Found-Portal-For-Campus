@@ -5,3 +5,11 @@ uploads/*
 *.log
 .DS_Store
 coverage/
+
+.env.google*
+
+*.bak
+.env.save
+
+.env.production
+.env.save

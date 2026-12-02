@@ -8,7 +8,7 @@ function opt(k){const i=args.indexOf('--'+k);return i>=0?args[i+1]:undefined;}
  const reg=opt('reg'),name=opt('name'),email=opt('email')||null,role=opt('role')||'student';
  if(!reg||reg.length>50||!name||name.length>120||!['student','staff'].includes(role)||!email||!/^\S+@\S+\.\S+$/.test(email))throw Error('Usage: npm run provision -- --reg REG_NO --name "Full Name" --email verified@campus.edu --role student|staff');
  if(!process.env.APP_URL)throw Error('APP_URL must be configured.');
- const c=await mysql.createConnection({host:process.env.MYSQL_HOST,port:Number(process.env.MYSQL_PORT||3306),user:process.env.MYSQL_USER,password:process.env.MYSQL_PASSWORD,database:process.env.MYSQL_DATABASE,timezone:'Z'});
+const c = await mysql.createConnection({ host: process.env.MYSQL_HOST, port: Number(process.env.MYSQL_PORT || 3306), user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: process.env.MYSQL_DATABASE, timezone: 'Z', ssl: process.env.MYSQL_SSL === 'true' ? { rejectUnauthorized: true } : undefined });
  try{
   await c.beginTransaction();const [rr]=await c.query('SELECT id,active FROM users WHERE registration_no=? FOR UPDATE',[reg]);let id;
   if(rr[0]){if(rr[0].active)throw Error('An active account with that registration number already exists. Do not change roles through provisioning.');id=rr[0].id;await c.query('UPDATE users SET full_name=?,email=?,role=? WHERE id=?',[name,email,role,id]);}

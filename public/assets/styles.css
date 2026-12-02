@@ -28,3 +28,57 @@ h1,h2,.serif{font-family:'Instrument Serif',Georgia,serif;font-weight:400;letter
 .login-logo img{display:block;max-width:220px;width:100%;height:auto;object-fit:contain}
 .brand-row{display:flex;align-items:center;gap:10px}
 .brand-row img{width:38px;height:38px;object-fit:contain;flex-shrink:0}
+
+/* Google Sign-In */
+.google-login-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    width: 100%;
+    padding: 13px 16px;
+    background: #ffffff;
+    color: #3c4043;
+    border: 1px solid #dadce0;
+    border-radius: 8px;
+    font-size: 15px;
+    font-weight: 600;
+    text-decoration: none;
+    box-sizing: border-box;
+    transition: background 0.2s;
+}
+
+.google-login-btn:hover {
+    background: #f8f9fa;
+    border-color: #4285f4;
+}
+
+.google-letter {
+    color: #4285f4;
+    font-size: 23px;
+    font-weight: 700;
+}
+
+.google-login-note {
+    text-align: center;
+    font-size: 12px;
+    color: #64748b;
+    margin: 10px 0;
+}
+
+.login-divider {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 20px 0;
+    color: #64748b;
+    font-size: 12px;
+}
+
+.login-divider::before,
+.login-divider::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: #dadce0;
+}

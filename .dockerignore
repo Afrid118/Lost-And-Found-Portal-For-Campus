@@ -10,3 +10,11 @@ uploads/*
 *.log
 __pycache__
 previews
+
+.env.google*
+
+*.bak
+.env.save
+
+.env.production
+.env.save

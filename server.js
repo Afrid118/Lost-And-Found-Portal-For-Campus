@@ -1,5 +1,7 @@
 'use strict';
 require('dotenv').config();
+require('dotenv').config({path:'.env.google',quiet:true});
+const {OAuth2Client}=require('google-auth-library');
 const express=require('express');
 const session=require('express-session');
 const helmet=require('helmet');
@@ -16,9 +18,17 @@ const {CATEGORY,LOCATIONS,err,clean,validateReport,newRef,token,hash,detectImage
 const production=process.env.NODE_ENV==='production';
 if(!process.env.SESSION_SECRET||process.env.SESSION_SECRET.length<32)throw new Error('SESSION_SECRET must be at least 32 characters. Configure .env.');
 if(production&&!/^https:\/\//.test(process.env.APP_URL||''))throw new Error('Production APP_URL must use HTTPS.');
-const pool=mysql.createPool({host:process.env.MYSQL_HOST||'127.0.0.1',port:Number(process.env.MYSQL_PORT||3306),user:process.env.MYSQL_USER,password:process.env.MYSQL_PASSWORD,database:process.env.MYSQL_DATABASE,waitForConnections:true,connectionLimit:10,dateStrings:true,timezone:'Z',ssl:process.env.MYSQL_SSL==='true'?{rejectUnauthorized:true}:undefined});
+const pool=mysql.createPool({host:process.env.MYSQL_HOST||'127.0.0.1',port:Number(process.env.MYSQL_PORT||3306),user:process.env.MYSQL_USER,password:process.env.MYSQL_PASSWORD,database:process.env.MYSQL_DATABASE,waitForConnections:true,connectionLimit:10,dateStrings:true,timezone:'Z',serverPublicKey: process.env.MYSQL_HOST === 'database' && require('fs').existsSync(require('path').join(process.cwd(),'certs/mysql-public-key.pem')) ? require('fs').readFileSync(require('path').join(process.cwd(),'certs/mysql-public-key.pem'),'utf8') : undefined, ssl:process.env.MYSQL_SSL==='true'?{rejectUnauthorized:true}:undefined});
 pool.on('connection',connection=>connection.query("SET time_zone = '+00:00'"));
 const app=express();
+
+const googleClient = new OAuth2Client(
+ process.env.GOOGLE_CLIENT_ID,
+ process.env.GOOGLE_CLIENT_SECRET,
+ process.env.GOOGLE_CALLBACK_URL
+);
+const universityDomain = 'veltech.edu.in';
+
 if(process.env.TRUST_PROXY==='true')app.set('trust proxy',1);
 app.disable('x-powered-by');
 app.use(helmet({contentSecurityPolicy:{directives:{defaultSrc:["'self'"],scriptSrc:["'self'"],styleSrc:["'self'",'https://fonts.googleapis.com'],fontSrc:["'self'",'https://fonts.gstatic.com'],imgSrc:["'self'",'data:','blob:'],connectSrc:["'self'"],objectSrc:["'none'"],frameAncestors:["'none'"],upgradeInsecureRequests:production?[]:null}}}));
@@ -84,6 +94,149 @@ const contact=clean(process.env.SUPPORT_EMAIL||'',190);
 const config={support_email:contact,desk_name:process.env.SECURITY_DESK_NAME||'Campus Security Office (configure before launch)',pickup_instructions:process.env.PICKUP_INSTRUCTIONS||'Bring your university ID and the claim reference.',retention_days:Number(process.env.DATA_RETENTION_DAYS||365),terms_effective_date:process.env.TERMS_EFFECTIVE_DATE||'2026-11-20',campus_image_url:/^\/assets\/[a-zA-Z0-9_./-]+$/.test(process.env.CAMPUS_IMAGE_URL||'')&&!process.env.CAMPUS_IMAGE_URL.includes('..')?process.env.CAMPUS_IMAGE_URL:null};
 
 app.get('/api/session',wrap(async(req,res)=>{if(!req.session.csrf)req.session.csrf=token();res.set('Cache-Control','no-store');res.json({user:req.session.user||null,csrf:req.session.csrf,config,categories:CATEGORY,locations:LOCATIONS});}));
+
+app.get('/auth/google', loginLimiter, wrap(async(req,res)=>{
+ if(!process.env.GOOGLE_CLIENT_ID ||
+    !process.env.GOOGLE_CLIENT_SECRET ||
+    !process.env.GOOGLE_CALLBACK_URL){
+  return res.status(503).send('Google login is not configured.');
+ }
+
+ const state = crypto.randomBytes(32).toString('hex');
+ const nonce = crypto.randomBytes(32).toString('hex');
+
+ req.session.googleOAuth = {
+  state, nonce, createdAt: Date.now()
+ };
+
+ const url = googleClient.generateAuthUrl({
+  access_type: 'online',
+  scope: ['openid','email','profile'],
+  prompt: 'select_account',
+  hd: universityDomain,
+  state,
+  nonce
+ });
+
+ await new Promise((resolve,reject)=>
+  req.session.save(e=>e?reject(e):resolve())
+ );
+
+ res.redirect(url);
+}));
+
+app.get('/auth/google/callback', loginLimiter, wrap(async(req,res)=>{
+ res.set('Cache-Control','no-store');
+
+ const pending = req.session.googleOAuth;
+ delete req.session.googleOAuth;
+
+ await new Promise((resolve,reject)=>
+  req.session.save(e=>e?reject(e):resolve())
+ );
+
+ if(!pending ||
+    Date.now()-pending.createdAt>600000 ||
+    typeof req.query.state!=='string' ||
+    req.query.state!==pending.state ||
+    typeof req.query.code!=='string'){
+  return res.status(400).send('Invalid or expired Google login. Please try again.');
+ }
+
+ try {
+  const {tokens}=await googleClient.getToken(req.query.code);
+
+  const ticket=await googleClient.verifyIdToken({
+   idToken:tokens.id_token,
+   audience:process.env.GOOGLE_CLIENT_ID
+  });
+
+  const profile=ticket.getPayload();
+  const email=String(profile?.email||'').toLowerCase();
+
+  if(!profile ||
+     profile.nonce!==pending.nonce ||
+     profile.email_verified!==true ||
+     profile.hd!==universityDomain ||
+     !email.endsWith('@'+universityDomain)){
+   return res.status(403).send('Only verified Vel Tech university accounts are allowed.');
+  }
+
+  const [rows]=await pool.execute(
+   'SELECT id,registration_no,full_name,role,active,google_sub FROM users WHERE LOWER(email)=? LIMIT 2',
+   [email]
+  );
+
+  if(rows.length!==1 || !rows[0].active){
+   return res.status(403).send('Account not authorized. Contact campus security.');
+  }
+
+  const user=rows[0];
+
+  if(user.role==='student' && !/^vtu[0-9]+@veltech[.]edu[.]in$/.test(email)){
+   return res.status(403).send('Use your official student email.');
+  }
+
+  if(!['student','staff'].includes(user.role)){
+   return res.status(403).send('Account role not authorized.');
+  }
+
+  const googleSub=profile.sub;
+
+  if(typeof googleSub!=='string' || !googleSub || googleSub.length>255){
+   return res.status(403).send('Invalid Google identity.');
+  }
+
+  if(user.google_sub && user.google_sub!==googleSub){
+   return res.status(403).send('Google account does not match the linked identity.');
+  }
+
+  try {
+   await pool.execute(
+    'UPDATE users SET google_sub=? WHERE id=? AND google_sub IS NULL AND active=1',
+    [googleSub,user.id]
+   );
+  } catch(e){
+   if(e.code==='ER_DUP_ENTRY'){
+    return res.status(403).send('Google account is already linked.');
+   }
+   throw e;
+  }
+
+  const [linked]=await pool.execute(
+   'SELECT google_sub,active FROM users WHERE id=?',
+   [user.id]
+  );
+
+  if(!linked[0]?.active || linked[0].google_sub!==googleSub){
+   return res.status(403).send('Google account linking failed.');
+  }
+
+  await new Promise((resolve,reject)=>
+   req.session.regenerate(e=>e?reject(e):resolve())
+  );
+
+  req.session.user={
+   id:user.id,
+   registration_no:user.registration_no,
+   full_name:user.full_name,
+   role:user.role
+  };
+
+  req.session.csrf=token();
+
+  await new Promise((resolve,reject)=>
+   req.session.save(e=>e?reject(e):resolve())
+  );
+
+  res.redirect('/app/dashboard');
+
+ } catch(e){
+  console.error('Google authentication failed.');
+  res.status(500).send('Google login failed. Please try again.');
+ }
+}));
+
 app.post('/api/login',loginLimiter,wrap(async(req,res)=>{const reg=clean(req.body.registration_no,50),pass=req.body.password;if(!reg||reg.length>50||typeof pass!=='string'||pass.length>200)throw err('Invalid registration number or portal password.',401);const [r]=await pool.query('SELECT id,registration_no,full_name,role,password_hash,active FROM users WHERE registration_no=?',[reg]);const valid=r[0]?.active&&r[0].password_hash?await bcrypt.compare(pass,r[0].password_hash):false;if(!valid)throw err('Invalid registration number or portal password.',401);await new Promise((resolve,reject)=>req.session.regenerate(e=>e?reject(e):resolve()));req.session.user={id:r[0].id,registration_no:r[0].registration_no,full_name:r[0].full_name,role:r[0].role};req.session.csrf=token();res.json({user:req.session.user,csrf:req.session.csrf});}));
 app.post('/api/logout',auth,wrap(async(req,res)=>{await new Promise((resolve,reject)=>req.session.destroy(e=>e?reject(e):resolve()));res.clearCookie('vtlf.sid',{path:'/'});res.json({ok:true});}));
 async function sendReset(to,subject,link){if(!process.env.SMTP_HOST||!process.env.MAIL_FROM||!to)return false;const transport=nodemailer.createTransport({host:process.env.SMTP_HOST,port:Number(process.env.SMTP_PORT||587),secure:process.env.SMTP_SECURE==='true',auth:process.env.SMTP_USER?{user:process.env.SMTP_USER,pass:process.env.SMTP_PASSWORD}:undefined});await transport.sendMail({from:process.env.MAIL_FROM,to,subject,text:`Open this single-use link within 30 minutes:\n\n${link}\n\nIf you did not request this, ignore it.`});return true;}

@@ -19,6 +19,8 @@ services:
 
   website:
     build: .
+    env_file:
+      - .env.google
     restart: unless-stopped
     depends_on:
       database:
