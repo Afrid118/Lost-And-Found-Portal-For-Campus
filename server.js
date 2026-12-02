@@ -167,6 +167,42 @@ app.get('/auth/google/callback', loginLimiter, wrap(async(req,res)=>{
    [email]
   );
 
+  if(rows.length===0){
+   if(!/^vtu[0-9]+@veltech[.]edu[.]in$/.test(email)){
+    return res.status(403).send('Only official student accounts can register.');
+   }
+
+   if(typeof profile.sub!=='string' || !profile.sub ||
+      profile.sub.length>255){
+    return res.status(403).send('Invalid Google identity.');
+   }
+
+   await new Promise((resolve,reject)=>
+    req.session.regenerate(e=>e?reject(e):resolve())
+   );
+
+   req.session.googleRegistration={
+    email:email,
+    full_name:(
+     String(profile.name||'')
+     .replace(/\s*,?\s*[A-Z][A-Z0-9 &.-]*\s*\(\d{4}\)\s*Vel\s*Tech\s*,?\s*Chennai\s*$/i,'')
+     .trim()
+     .slice(0,120)
+     ||email.split('@')[0]
+    ),
+    google_sub:profile.sub,
+    createdAt:Date.now()
+   };
+
+   req.session.csrf=token();
+
+   await new Promise((resolve,reject)=>
+    req.session.save(e=>e?reject(e):resolve())
+   );
+
+   return res.redirect('/complete-registration');
+  }
+
   if(rows.length!==1 || !rows[0].active){
    return res.status(403).send('Account not authorized. Contact campus security.');
   }
@@ -237,11 +273,186 @@ app.get('/auth/google/callback', loginLimiter, wrap(async(req,res)=>{
  }
 }));
 
-app.post('/api/login',loginLimiter,wrap(async(req,res)=>{const reg=clean(req.body.registration_no,50),pass=req.body.password;if(!reg||reg.length>50||typeof pass!=='string'||pass.length>200)throw err('Invalid registration number or portal password.',401);const [r]=await pool.query('SELECT id,registration_no,full_name,role,password_hash,active FROM users WHERE registration_no=?',[reg]);const valid=r[0]?.active&&r[0].password_hash?await bcrypt.compare(pass,r[0].password_hash):false;if(!valid)throw err('Invalid registration number or portal password.',401);await new Promise((resolve,reject)=>req.session.regenerate(e=>e?reject(e):resolve()));req.session.user={id:r[0].id,registration_no:r[0].registration_no,full_name:r[0].full_name,role:r[0].role};req.session.csrf=token();res.json({user:req.session.user,csrf:req.session.csrf});}));
+
+app.get('/api/google-registration',wrap(async(req,res)=>{
+ res.set('Cache-Control','no-store');
+ const pending=req.session.googleRegistration;
+
+ if(!pending || Date.now()-pending.createdAt>600000){
+  throw err('Registration expired. Sign in with Google again.',401);
+ }
+
+ res.json({
+  email:pending.email,
+  full_name:pending.full_name
+ });
+}));
+
+app.post('/api/google-registration',registrationLimiter,wrap(async(req,res)=>{
+ const pending=req.session.googleRegistration;
+
+ if(!pending || Date.now()-pending.createdAt>600000){
+  throw err('Registration expired. Sign in with Google again.',401);
+ }
+
+ const password=req.body.password;
+ const confirm=req.body.confirm;
+
+ if(typeof password!=='string' ||
+    password.length<12 ||
+    Buffer.byteLength(password,'utf8')>72){
+  throw err('Use a password of at least 12 characters and at most 72 bytes.');
+ }
+
+ if(password!==confirm){
+  throw err('Passwords do not match.');
+ }
+
+ const email=pending.email;
+
+ if(!/^vtu[0-9]+@veltech[.]edu[.]in$/.test(email)){
+  throw err('Only official student accounts are allowed.',403);
+ }
+
+ const reg=email.split('@')[0];
+ const name=pending.full_name||reg;
+ const passwordHash=await bcrypt.hash(password,12);
+
+ const [existing]=await pool.execute(
+  'SELECT id FROM users WHERE LOWER(email)=? OR google_sub=? OR registration_no=?',
+  [email,pending.google_sub,reg]
+ );
+
+ if(existing.length){
+  throw err('Account already exists. Please sign in again.',409);
+ }
+
+ let result;
+
+ try{
+  [result]=await pool.execute(
+   "INSERT INTO users(registration_no,full_name,email,role,password_hash,active,google_sub) VALUES(?,?,?,'student',?,1,?)",
+   [reg,name,email,passwordHash,pending.google_sub]
+  );
+ }catch(e){
+  if(e.code==='ER_DUP_ENTRY'){
+   throw err('Account already exists. Please sign in again.',409);
+  }
+  throw e;
+ }
+
+ await new Promise((resolve,reject)=>
+  req.session.regenerate(e=>e?reject(e):resolve())
+ );
+
+ req.session.user={
+  id:result.insertId,
+  registration_no:reg,
+  full_name:name,
+  role:'student'
+ };
+
+ req.session.csrf=token();
+
+ await new Promise((resolve,reject)=>
+  req.session.save(e=>e?reject(e):resolve())
+ );
+
+ res.status(201).json({
+  user:req.session.user,
+  csrf:req.session.csrf
+ });
+}));
+
+app.post('/api/login',loginLimiter,wrap(async(req,res)=>{
+ const identity=String(req.body.registration_no||'').trim();
+ const pass=req.body.password;
+
+ if(!identity || identity.length>190 ||
+    typeof pass!=='string' || pass.length>200){
+  throw err('Invalid login credentials.',401);
+ }
+
+ let rows;
+
+ if(identity.includes('@')){
+  const email=identity.toLowerCase();
+
+  if(!/^[a-z0-9._+-]+@veltech[.]edu[.]in$/.test(email)){
+   throw err('Invalid login credentials.',401);
+  }
+
+  [rows]=await pool.execute(
+   'SELECT id,registration_no,full_name,role,password_hash,active FROM users WHERE LOWER(email)=? LIMIT 2',
+   [email]
+  );
+ }else{
+  if(identity.length>50){
+   throw err('Invalid login credentials.',401);
+  }
+
+  [rows]=await pool.execute(
+   'SELECT id,registration_no,full_name,role,password_hash,active FROM users WHERE registration_no=? LIMIT 2',
+   [identity]
+  );
+ }
+
+ const user=rows[0];
+
+ const valid=rows.length===1 &&
+  user?.active && user.password_hash
+  ? await bcrypt.compare(pass,user.password_hash)
+  : false;
+
+ if(!valid){
+  throw err('Invalid login credentials.',401);
+ }
+
+ await new Promise((resolve,reject)=>
+  req.session.regenerate(e=>e?reject(e):resolve())
+ );
+
+ req.session.user={
+  id:user.id,
+  registration_no:user.registration_no,
+  full_name:user.full_name,
+  role:user.role
+ };
+
+ req.session.csrf=token();
+
+ await new Promise((resolve,reject)=>
+  req.session.save(e=>e?reject(e):resolve())
+ );
+
+ res.json({
+  user:req.session.user,
+  csrf:req.session.csrf
+ });
+}));
+
 app.post('/api/logout',auth,wrap(async(req,res)=>{await new Promise((resolve,reject)=>req.session.destroy(e=>e?reject(e):resolve()));res.clearCookie('vtlf.sid',{path:'/'});res.json({ok:true});}));
 async function sendReset(to,subject,link){if(!process.env.SMTP_HOST||!process.env.MAIL_FROM||!to)return false;const transport=nodemailer.createTransport({host:process.env.SMTP_HOST,port:Number(process.env.SMTP_PORT||587),secure:process.env.SMTP_SECURE==='true',auth:process.env.SMTP_USER?{user:process.env.SMTP_USER,pass:process.env.SMTP_PASSWORD}:undefined});await transport.sendMail({from:process.env.MAIL_FROM,to,subject,text:`Open this single-use link within 30 minutes:\n\n${link}\n\nIf you did not request this, ignore it.`});return true;}
 app.post('/api/recovery',recoveryLimiter,wrap(async(req,res)=>{const reg=clean(req.body.registration_no,50);if(reg&&process.env.SMTP_HOST&&process.env.MAIL_FROM){const [r]=await pool.query('SELECT id,email FROM users WHERE registration_no=? AND active=1',[reg]);if(r[0]?.email){const t=token();await pool.query("INSERT INTO password_tokens(user_id,token_hash,kind,expires_at) VALUES(?,?,'reset',DATE_ADD(UTC_TIMESTAMP(),INTERVAL 30 MINUTE))",[r[0].id,hash(t)]);await sendReset(r[0].email,'Campus Lost & Found: reset portal password',`${process.env.APP_URL}/reset?token=${t}`);}}res.json({message:'If your account has an approved email address and recovery is enabled, a reset link will arrive. Otherwise contact campus security using the support information below.'});}));
-app.post('/api/password-token',recoveryLimiter,wrap(async(req,res)=>{const t=clean(req.body.token,128),password=req.body.password;if(!/^[0-9a-f]{64}$/.test(t)||typeof password!=='string'||password.length<12||password.length>72)throw err('Use a valid link and a password of 12 to 72 characters.');const conn=await pool.getConnection();try{await conn.beginTransaction();const [rr]=await conn.query('SELECT * FROM password_tokens WHERE token_hash=? AND consumed_at IS NULL AND expires_at>UTC_TIMESTAMP() FOR UPDATE',[hash(t)]);if(!rr[0])throw err('Link expired or already used.',400);const encoded=await bcrypt.hash(password,12);await conn.query('UPDATE users SET password_hash=?,active=1 WHERE id=?',[encoded,rr[0].user_id]);await conn.query('UPDATE password_tokens SET consumed_at=UTC_TIMESTAMP() WHERE id=?',[rr[0].id]);await conn.query('DELETE FROM password_tokens WHERE user_id=? AND consumed_at IS NULL',[rr[0].user_id]);await audit(conn,rr[0].user_id,rr[0].kind==='activate'?'account_activated':'password_reset','user',rr[0].user_id);await conn.commit();res.json({ok:true});}catch(e){await conn.rollback();throw e;}finally{conn.release();}}));
+app.post('/api/password-token',recoveryLimiter,wrap(async(req,res)=>{const t=clean(req.body.token,128),password=req.body.password;if(!/^[0-9a-f]{64}$/.test(t)||typeof password!=='string'||password.length<12||password.length>72)throw err('Use a valid link and a password of 12 to 72 characters.');const conn=await pool.getConnection();try{await conn.beginTransaction();const [rr]=await conn.query('SELECT * FROM password_tokens WHERE token_hash=? AND consumed_at IS NULL AND expires_at>UTC_TIMESTAMP() FOR UPDATE',[hash(t)]);if(!rr[0])throw err('Link expired or already used.',400);const encoded=await bcrypt.hash(password,12);if(rr[0].kind==='reset'){
+ const [updated]=await conn.query(
+  'UPDATE users SET password_hash=? WHERE id=? AND active=1',
+  [encoded,rr[0].user_id]
+ );
+ if(updated.affectedRows!==1){
+  throw err('Account disabled. Contact campus security.',403);
+ }
+}else if(rr[0].kind==='activate'){
+ const [activated]=await conn.query(
+  'UPDATE users SET password_hash=?,active=1 WHERE id=? AND active=0 AND password_hash IS NULL AND google_sub IS NULL',
+  [encoded,rr[0].user_id]
+ );
+ if(activated.affectedRows!==1){
+  throw err('Account cannot be activated. Contact campus security.',403);
+ }
+}else{
+ throw err('Invalid password token.',400);
+}await conn.query('UPDATE password_tokens SET consumed_at=UTC_TIMESTAMP() WHERE id=?',[rr[0].id]);await conn.query('DELETE FROM password_tokens WHERE user_id=? AND consumed_at IS NULL',[rr[0].user_id]);await audit(conn,rr[0].user_id,rr[0].kind==='activate'?'account_activated':'password_reset','user',rr[0].user_id);await conn.commit();res.json({ok:true});}catch(e){await conn.rollback();throw e;}finally{conn.release();}}));
 
 app.get('/api/reports',auth,wrap(async(req,res)=>{const conditions=["r.status='published'"],params=[];if(['lost','found'].includes(req.query.kind)){conditions.push('r.kind=?');params.push(req.query.kind)}if(CATEGORY.includes(req.query.category)){conditions.push('r.category=?');params.push(req.query.category)}if(LOCATIONS.includes(req.query.location)){conditions.push('r.location=?');params.push(req.query.location)}if(/^\d{4}-\d{2}-\d{2}$/.test(req.query.from||'')){conditions.push('r.incident_date>=?');params.push(req.query.from)}if(/^\d{4}-\d{2}-\d{2}$/.test(req.query.to||'')){conditions.push('r.incident_date<=?');params.push(req.query.to)}const keyword=clean(req.query.q,100);if(keyword){const like='%'+keyword.replace(/[!%_]/g,'!$&')+'%';conditions.push("(r.title LIKE ? ESCAPE '!' OR r.description LIKE ? ESCAPE '!' OR r.ref_no LIKE ? ESCAPE '!')");params.push(like,like,like)}const limit=Math.min(Math.max(Number(req.query.limit)||30,1),60);const page=Math.min(Math.max(Number(req.query.page)||1,1),1000);const [rows]=await pool.query(`SELECT r.* FROM reports r WHERE ${conditions.join(' AND ')} ORDER BY r.created_at DESC LIMIT ? OFFSET ?`,[...params,limit,(page-1)*limit]);res.json({items:rows.map(r=>publicReport(r)),page,has_more:rows.length===limit});}));
 app.get('/api/my/reports',auth,wrap(async(req,res)=>{const [rows]=await pool.query('SELECT * FROM reports WHERE owner_id=? ORDER BY created_at DESC',[req.session.user.id]);res.json({items:rows.map(r=>publicReport(r,{owner:true}))});}));
@@ -384,7 +595,7 @@ app.get('/api/staff/handovers.csv',auth,staff,wrap(async(req,res)=>{const [rows]
 
 app.use('/api',(req,res)=>res.status(404).json({error:'API endpoint not found.'}));
 app.use('/assets',express.static(path.join(__dirname,'public/assets'),{maxAge:production?'7d':0,immutable:production}));
-app.get(['/','/app','/app/*','/privacy','/terms','/support','/recovery','/activate','/reset'],(req,res)=>res.sendFile(path.join(__dirname,'public/index.html')));
+app.get(['/','/app','/app/*','/privacy','/terms','/support','/recovery','/activate','/reset','/complete-registration'],(req,res)=>res.sendFile(path.join(__dirname,'public/index.html')));
 app.use((req,res)=>res.status(404).send('Page not found.'));
 app.use((e,req,res,next)=>{if(e instanceof multer.MulterError){return res.status(400).json({error:e.code==='LIMIT_FILE_SIZE'?'Maximum image size is 5 MB.':e.message});}if(e.code==='ER_DATA_TOO_LONG')e=err('A field exceeds its maximum length.');const status=e.status||500;if(status>=500)console.error('Internal error:',e);if(req.path.startsWith('/api/'))return res.status(status).json({error:status>=500?'An unexpected server error occurred.':e.message});res.status(status).send(status>=500?'Server error':e.message);});
 if(require.main===module){const port=Number(process.env.PORT||3000);app.listen(port,()=>console.log(`Campus Lost & Found running on port ${port}`));}
