@@ -56,8 +56,8 @@ const csrf=(req,res,next)=>{
  next();
 };
 app.use('/api',csrf);
-const loginLimiter=rateLimit({windowMs:15*60*1000,limit:10,standardHeaders:'draft-7',legacyHeaders:false,message:{error:'Too many attempts. Try again later.'}});
-const registrationLimiter=rateLimit({windowMs:60*60*1000,limit:5,standardHeaders:'draft-7',legacyHeaders:false,message:{error:'Too many registration attempts. Try again later.'}});
+const loginLimiter=rateLimit({windowMs:15*60*1000,limit:500,standardHeaders:'draft-7',legacyHeaders:false,message:{error:'Too many attempts. Try again later.'}});
+const registrationLimiter=rateLimit({windowMs:60*60*1000,limit:500,standardHeaders:'draft-7',legacyHeaders:false,message:{error:'Too many registration attempts. Try again later.'}});
 const recoveryLimiter=rateLimit({windowMs:60*60*1000,limit:5,standardHeaders:'draft-7',legacyHeaders:false,message:{error:'Too many requests. Try later.'}});
 const reportLimiter=rateLimit({windowMs:60*60*1000,limit:20,standardHeaders:'draft-7',legacyHeaders:false,keyGenerator:req=>`user-${req.session.user.id}`,message:{error:'Report submission limit reached. Try again later.'}});
 const directLimiter=rateLimit({windowMs:60*1000,limit:25,standardHeaders:'draft-7',legacyHeaders:false,message:{error:'Too many messages or updates. Try again shortly.'}});
@@ -364,7 +364,7 @@ app.post('/api/google-registration',registrationLimiter,wrap(async(req,res)=>{
  });
 }));
 
-app.post('/api/login',loginLimiter,wrap(async(req,res)=>{
+app.post('/api/login', loginLimiter, wrap(async(req,res)=>{
  const identity=String(req.body.registration_no||'').trim();
  const pass=req.body.password;
 
