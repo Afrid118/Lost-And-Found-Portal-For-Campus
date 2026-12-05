@@ -297,6 +297,16 @@ app.post('/api/google-registration',registrationLimiter,wrap(async(req,res)=>{
 
  const password=req.body.password;
  const confirm=req.body.confirm;
+ const registrationNo=String(req.body.registration_no||'').trim().toUpperCase();
+ const registrationConfirm=String(req.body.registration_no_confirm||'').trim().toUpperCase();
+
+ if(!/^[0-9]{2}[A-Z]{4}[0-9]{4}$/.test(registrationNo)){
+  throw err('Use 2 digits, 4 letters and 4 digits for your registration number.');
+ }
+
+ if(registrationNo!==registrationConfirm){
+  throw err('Registration numbers do not match.');
+ }
 
  if(typeof password!=='string' ||
     password.length<12 ||
@@ -314,7 +324,7 @@ app.post('/api/google-registration',registrationLimiter,wrap(async(req,res)=>{
   throw err('Only official student accounts are allowed.',403);
  }
 
- const reg=email.split('@')[0];
+ const reg=registrationNo;
  const name=pending.full_name||reg;
  const passwordHash=await bcrypt.hash(password,12);
 
@@ -375,27 +385,14 @@ app.post('/api/login', loginLimiter, wrap(async(req,res)=>{
 
  let rows;
 
- if(identity.includes('@')){
-  const email=identity.toLowerCase();
-
-  if(!/^[a-z0-9._+-]+@veltech[.]edu[.]in$/.test(email)){
-   throw err('Invalid login credentials.',401);
-  }
-
-  [rows]=await pool.execute(
-   'SELECT id,registration_no,full_name,role,password_hash,active FROM users WHERE LOWER(email)=? LIMIT 2',
-   [email]
-  );
- }else{
-  if(identity.length>50){
-   throw err('Invalid login credentials.',401);
-  }
-
-  [rows]=await pool.execute(
-   'SELECT id,registration_no,full_name,role,password_hash,active FROM users WHERE registration_no=? LIMIT 2',
-   [identity]
-  );
+ if(identity.includes('@') || identity.length>50){
+  throw err('Enter your registration number and portal password.',401);
  }
+
+ [rows]=await pool.execute(
+  'SELECT id,registration_no,full_name,role,password_hash,active FROM users WHERE registration_no=? LIMIT 2',
+  [identity]
+ );
 
  const user=rows[0];
 

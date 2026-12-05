@@ -42,7 +42,7 @@ function campusImage(){return E(state.config.campus_image_url||'/assets/campus.j
 function login(){return `<div class="login-page"><main id="main" class="login-side"><div class="login-panel"><div class="login-logo"><img src="/assets/veltech-logo.png" alt="Vel Tech University logo"></div><h1>Sign in to Campus Lost &amp; Found</h1><p>Report missing belongings and follow verified campus returns.</p><a href="/auth/google" class="google-login-btn"><span class="google-letter">G</span> Sign in with Google</a>
 <p class="google-login-note">Use your official Vel Tech university email.</p>
 <div class="login-divider"><span>OR</span></div>
-<form id="login-form"><div class="field"><label for="reg">University email or registration number</label><input id="reg" name="registration_no" autocomplete="username" maxlength="190" required placeholder="Enter email or registration number" spellcheck="false"></div><div class="field"><label for="login-password">Password</label><input id="login-password" name="password" type="password" autocomplete="current-password" required><label class="small mt-sm"><input type="checkbox" data-action="toggle-password" data-for="login-password"> Show password</label></div><div id="form-feedback" aria-live="polite"></div><button class="btn full-width" type="submit">Sign in ${I('arrow')}</button></form><div class="login-extra"><a data-link href="/recovery">Account recovery</a><a data-link href="/privacy">Privacy Policy</a><a data-link href="/terms">Terms &amp; Conditions</a></div><div class="auth-help mt"><strong>Use your separate portal password.</strong> Do not enter your existing university single sign-on password on this independent portal. New students can register using their official university Google account.</div></div></main><aside class="login-photo" aria-label="Campus image placeholder"><img src="${campusImage()}" alt="${state.config.campus_image_url?'Authorized campus photograph':'Development placeholder illustration of a campus walkway'}"></aside></div>`}
+<form id="login-form"><div class="field"><label for="reg">University Registration Number</label><input id="reg" name="registration_no" autocomplete="username" maxlength="50" required placeholder="24UECS1234" spellcheck="false"></div><div class="field"><label for="login-password">Password</label><input id="login-password" name="password" type="password" autocomplete="current-password" required><label class="small mt-sm"><input type="checkbox" data-action="toggle-password" data-for="login-password"> Show password</label></div><div id="form-feedback" aria-live="polite"></div><button class="btn full-width" type="submit">Sign in ${I('arrow')}</button></form><div class="login-extra"><a data-link href="/recovery">Account recovery</a><a data-link href="/privacy">Privacy Policy</a><a data-link href="/terms">Terms &amp; Conditions</a></div><div class="auth-help mt"><strong>Use your separate portal password.</strong> Do not enter your existing university single sign-on password on this independent portal. New students can register using their official university Google account.</div></div></main><aside class="login-photo" aria-label="Campus image placeholder"><img src="${campusImage()}" alt="${state.config.campus_image_url?'Authorized campus photograph':'Development placeholder illustration of a campus walkway'}"></aside></div>`}
 async function googleRegistration(){
  const profile=await api('/api/google-registration');
  return publicPage('Complete your registration',`
@@ -51,12 +51,30 @@ async function googleRegistration(){
  <form id="google-registration-form">
  <div class="field">
  <label>Full name</label>
- <input value="${E(profile.full_name)}" readonly>
+ <input value="${E(profile.full_name)}" readonly disabled aria-readonly="true">
  </div>
  <div class="field">
  <label>University email</label>
- <input value="${E(profile.email)}" readonly>
+ <input value="${E(profile.email)}" readonly disabled aria-readonly="true">
  </div>
+
+ <div class="field">
+ <label for="google-reg">VT Registration Number</label>
+ <input id="google-reg" name="registration_no"
+ type="text" maxlength="10" minlength="10"
+ pattern="[0-9]{2}[A-Za-z]{4}[0-9]{4}"
+ placeholder="24UECS1234"
+ autocomplete="off" required>
+ </div>
+ <div class="field">
+ <label for="google-reg-confirm">Confirm VT Registration Number</label>
+ <input id="google-reg-confirm" name="registration_no_confirm"
+ type="text" maxlength="10" minlength="10"
+ pattern="[0-9]{2}[A-Za-z]{4}[0-9]{4}"
+ placeholder="Re-enter registration number"
+ autocomplete="off" required>
+ </div>
+
  <div class="field">
  <label for="google-pass">Create portal password</label>
  <input id="google-pass" name="password" type="password" minlength="12" maxlength="72" autocomplete="new-password" required>
@@ -151,12 +169,23 @@ document.addEventListener('change',e=>{const el=e.target;if(el.id==='category'||
 
 document.addEventListener('submit',async e=>{const form=e.target;if(!(form instanceof HTMLFormElement))return;e.preventDefault();const id=form.id;const fd=new FormData(form),data=formDataObject(fd);pending(form,true);try{
  if(id==='google-registration-form'){
+  const reg=String(data.registration_no||'').trim().toUpperCase();
+  const regConfirm=String(data.registration_no_confirm||'').trim().toUpperCase();
+
+  if(!/^[0-9]{2}[A-Z]{4}[0-9]{4}$/.test(reg))
+   throw Error('Use 2 digits, 4 letters and 4 digits for your registration number.');
+
+  if(reg!==regConfirm)
+   throw Error('Registration numbers do not match.');
+
   if(data.password!==data.confirm)
    throw Error('Passwords do not match.');
 
   const r=await api('/api/google-registration',{
    method:'POST',
    body:{
+    registration_no:reg,
+    registration_no_confirm:regConfirm,
     password:data.password,
     confirm:data.confirm
    }
